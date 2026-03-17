@@ -1,0 +1,112 @@
+groups:
+  - name: payment_gateway_slos
+    rules:
+      # --- Transaction Success Rate SLO ---
+      - alert: PaymentSuccessRateBelowSLO
+        expr: |
+          (
+            sum(rate(payment_transactions_total{status="success"}[5m]))
+            /
+            sum(rate(payment_transactions_total[5m]))
+          ) < 0.995
+        for: 2m
+        labels:
+          severity: critical
+          team: platform-engineering
+        annotations:
+          summary: "Payment success rate below 99.5% SLO"
+          description: >
+            Payment transaction success rate is {{ $value | humanizePercentage }}
+            which is below the 99.5% SLO target. Investigate payment gateway
+            health and downstream dependencies immediately.
+
+      # --- Transaction Latency P99 SLO ---
+      - alert: PaymentLatencyP99High
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(payment_transaction_duration_seconds_bucket[5m])) by (le)
+          ) > 2.0
+        for: 3m
+        labels:
+          severity: warning
+          team: platform-engineering
+        annotations:
+          summary: "Payment p99 latency exceeds 2s SLO"
+          description: >
+            Payment transaction p99 latency is {{ $value | humanizeDuration }}
+            which exceeds the 2-second SLO. Check for downstream service
+            degradation or network issues.
+
+      # --- Transaction Queue Depth ---
+      - alert: PaymentQueueDepthHigh
+        expr: payment_queue_depth > 1000
+        for: 5m
+        labels:
+          severity: warning
+          team: platform-engineering
+        annotations:
+          summary: "Payment queue depth exceeds 1000"
+          description: >
+            Payment processing queue depth is {{ $value }} which may indicate
+            a processing bottleneck. Consider scaling payment workers.
+
+      # --- Error Rate Spike ---
+      - alert: PaymentErrorRateSpike
+        expr: |
+          sum(rate(payment_transactions_total{status="error"}[5m]))
+          /
+          sum(rate(payment_transactions_total[5m]))
+          > 0.01
+        for: 1m
+        labels:
+          severity: critical
+          team: platform-engineering
+        annotations:
+          summary: "Payment error rate exceeds 1%"
+          description: >
+            Payment error rate is {{ $value | humanizePercentage }}.
+            Immediate investigation required — check payment processor
+            connectivity and transaction logs.
+
+      # --- Service Availability ---
+      - alert: PaymentServiceDown
+        expr: up{job="payment_simulator"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          team: platform-engineering
+        annotations:
+          summary: "Payment gateway service is down"
+          description: >
+            The payment gateway service has been unreachable for 30 seconds.
+            Trigger incident response immediately.
+
+  - name: infrastructure_health
+    rules:
+      # --- Elasticsearch Health ---
+      - alert: ElasticsearchClusterRed
+        expr: elasticsearch_cluster_health_status{color="red"} == 1
+        for: 1m
+        labels:
+          severity: critical
+          team: platform-engineering
+        annotations:
+          summary: "Elasticsearch cluster health is RED"
+          description: >
+            The Elasticsearch cluster is in RED state. Log ingestion
+            and search functionality may be degraded.
+
+      # --- Prometheus Storage ---
+      - alert: PrometheusStorageAlmostFull
+        expr: |
+          (prometheus_tsdb_storage_blocks_bytes
+          / prometheus_tsdb_retention_limit_bytes) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          team: platform-engineering
+        annotations:
+          summary: "Prometheus storage usage above 85%"
+          description: >
+            Prometheus TSDB storage is at {{ $value | humanizePercentage }}.
+            Consider increasing retention limits or pruning old data.
